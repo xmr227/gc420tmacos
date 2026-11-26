@@ -11,12 +11,11 @@ Benötigt: macOS mit Standard-Python 3 (/usr/bin/python3). Keine externen
 Python-Pakete; für Bildrasterung wird das in macOS enthaltene `sips`
 verwendet (unten im Temp-Ordner).
 """
-import base64
 import os
 import subprocess
+import sys
 import tempfile
 import threading
-import zlib
 
 try:
     import tkinter as tk
@@ -36,6 +35,7 @@ PRESETS = [
     ('58 x 40 mm',   58,  40),
     ('62 x 100 mm',  62,  100),
     ('70 x 30 mm',   70,  30),
+    ('70 x 50 mm',   70,  50),
     ('100 x 50 mm',  100, 50),
     ('100 x 100 mm', 100, 100),
     ('100 x 150 mm', 100, 150),
@@ -62,21 +62,33 @@ def zpl_text(s):
     return s.replace('\\', '_').replace('^', '_').replace('~', '_')
 
 
-def crc16_zebra(s):
-    crc = 0xFFFF
-    for ch in s.encode('ascii'):
-        crc ^= ch
-        for _ in range(8):
-            lsb = crc & 1
-            crc >>= 1
-            if lsb:
-                crc ^= 0x8408
-    return format(crc, '04X')
+def encode_hex(mono):
+    return ''.join('%02X' % b for b in mono)
 
 
-def z64_wrap(data):
-    b64 = base64.b64encode(zlib.compress(data, 8)).decode('ascii')
-    return ':Z64:' + b64 + ':' + crc16_zebra(b64)
+def rotate_gray(w, h, gray, deg):
+    if deg == 90:
+        out = bytearray(w * h)
+        for y in range(h):
+            base = y * w
+            for x in range(w):
+                out[x * h + (h - 1 - y)] = gray[base + x]
+        return h, w, out
+    if deg == 180:
+        out = bytearray(w * h)
+        for y in range(h):
+            base = y * w
+            for x in range(w):
+                out[(h - 1 - y) * w + (w - 1 - x)] = gray[base + x]
+        return w, h, out
+    if deg == 270:
+        out = bytearray(w * h)
+        for y in range(h):
+            base = y * w
+            for x in range(w):
+                out[(w - 1 - x) * h + y] = gray[base + x]
+        return h, w, out
+    return w, h, gray
 
 
 def threshold_or_dither(gray, w, h, dither, threshold):
@@ -225,13 +237,14 @@ def send_zpl(printer, zpl):
 
 def new_zpl(wmm, hmm, lines, font, barcode, barcode_h, qty, darkness, align,
             img_size=None, img_raster=None, img_dither=False, img_threshold=150,
-            with_border=False):
+            scale=100, img_off_x=0, img_off_y=0, with_border=False):
     pw = int(round(wmm * DPMM))
     ll = int(round(hmm * DPMM))
     margin = MARGIN_DOTS
     just = ('L', 'C', 'R')[max(0, min(2, int(align)))]
-    sz = max(10, int(font))
-    bz = max(20, int(barcode_h))
+    k = max(0.5, min(4.0, scale / 100.0))
+    sz = max(10, int(round(font * k)))
+    bz = max(20, int(round(barcode_h * k)))
 
     sb = ['^XA', '^CI28']
     if darkness:
@@ -250,30 +263,33 @@ def new_zpl(wmm, hmm, lines, font, barcode, barcode_h, qty, darkness, align,
     if img_size and img_raster:
         w0, h0 = img_size
         max_w = pw - 2 * margin
-        dw = max_w
+        dw = int(round(max_w * k))
         width_mm = getattr(img_raster, 'width_mm', 0)
         if width_mm > 0:
-            dw = int(round(width_mm * DPMM))
-        if dw > max_w:
-            dw = max_w
+            dw = int(round(width_mm * DPMM * k))
         dw = max(1, dw)
         dh = max(1, int(round(dw * h0 / float(w0)))) if (w0 and h0) else ll - 2 * margin
-        reserve = 0
-        if has_text:
-            reserve = max(2 * sz, 40)
-        if has_barcode:
-            reserve = max(reserve, bz + 24)
-        cap_h = ll - 2 * margin - reserve
-        if cap_h < 1:
-            cap_h = ll - 2 * margin
-        if dh > cap_h:
-            dh = max(1, cap_h)
-            if w0 and h0:
-                dw = max(1, int(round(dh * w0 / float(h0))))
-        total, rowbytes, data = img_raster(dw, dh, img_dither, img_threshold)
-        img_x = max(0, int((pw - dw) / 2))
-        sb.append('^FO%d,%d^GFA,%d,%d,%d,%s^FS' % (img_x, margin, total, total, rowbytes, data))
-        y = margin + dh + 12
+        x0 = int((pw - dw) / 2) + img_off_x
+        y0 = margin + img_off_y
+        crop_left = min(-x0, dw - 1) if x0 < 0 else 0
+        crop_top = min(-y0, dh - 1) if y0 < 0 else 0
+        img_x = max(0, min(x0, pw - 1))
+        img_y = max(0, min(y0, ll - 1))
+        out_w, out_h, rowbytes, data = img_raster(dw, dh, img_dither, img_threshold,
+                                                  crop_left, crop_top)
+        strip_rows = 96
+        rows_left = out_h
+        yy = img_y
+        pos = 0
+        while rows_left > 0:
+            rows = min(strip_rows, rows_left)
+            ln = rows * rowbytes
+            part = data[pos:pos + ln * 2]
+            sb.append('^FO%d,%d^GFA,%d,%d,%d,%s^FS' % (img_x, yy, ln, ln, rowbytes, part))
+            yy += rows
+            pos += ln * 2
+            rows_left -= rows
+        y = img_y + out_h + 12
 
     if has_text:
         avail_h = ll - y - margin
@@ -287,7 +303,7 @@ def new_zpl(wmm, hmm, lines, font, barcode, barcode_h, qty, darkness, align,
 
     if has_barcode:
         bct = zpl_text(barcode)
-        module = 2
+        module = max(1, int(round(2 * k)))
         est_dots = (11 * len(bct) + 46) * module
         if est_dots > (pw - 2 * margin):
             module = 1
@@ -316,6 +332,13 @@ if tk is not None:
             self._photo_key = None
             self._probe_cache = {}
             self._preview_job = None
+            self.img_off_x = 0
+            self.img_off_y = 0
+            self._last_img_path = None
+            self._img_item = None
+            self._img_base = (0, 0)
+            self._px_per_dot = 0
+            self._drag = None
 
             main = ttk.Frame(root, padding=10)
             main.pack(fill='both', expand=True)
@@ -362,6 +385,17 @@ if tk is not None:
             ttk.Label(left, text='0 = Standard').grid(row=row, column=3, sticky='w')
             row += 1
 
+            add_label('Skalierung des Inhalts (Text, Barcode, Bild)', row); row += 1
+            self.var_scale = tk.IntVar(value=100)
+            tk.Scale(left, from_=50, to=400, orient='horizontal', length=220,
+                     resolution=5, variable=self.var_scale, showvalue=True).grid(
+                row=row, column=0, columnspan=3, sticky='w')
+            ttk.Label(left, text='100 % = original', foreground='#888888').grid(row=row, column=3, sticky='w')
+            row += 1
+            ttk.Label(left, text='Über 100 % ragt der Inhalt über den Etikettenrand hinaus (wird am Rand abgeschnitten).',
+                      foreground='#888888').grid(row=row, column=0, columnspan=5, sticky='w')
+            row += 1
+
             add_label('Textzeilen (eine Beschriftung pro Zeile)', row); row += 1
             self.txt_text = tk.Text(left, height=6, width=56, wrap='word')
             self.txt_text.grid(row=row, column=0, columnspan=5, sticky='we')
@@ -399,6 +433,11 @@ if tk is not None:
             ttk.Label(left, text='Schwelle:').grid(row=row, column=0, columnspan=2, sticky='w')
             self.var_threshold = tk.StringVar(value='150')
             ttk.Entry(left, textvariable=self.var_threshold, width=6).grid(row=row, column=2, sticky='w', padx=4)
+            ttk.Label(left, text='Drehung:').grid(row=row, column=3, sticky='w', padx=(10, 0))
+            self.var_imgrot = tk.StringVar(value='0°')
+            cmb_rot = ttk.Combobox(left, textvariable=self.var_imgrot, width=6, state='readonly',
+                                   values=['0°', '90°', '180°', '270°'])
+            cmb_rot.grid(row=row, column=4, columnspan=2, sticky='w', padx=4)
             row += 1
 
             add_label('Ausrichtung', row); row += 1
@@ -423,17 +462,22 @@ if tk is not None:
 
             left.columnconfigure(0, weight=1)
 
-            self.lbl_preview = ttk.Label(right, text='Vorschau', font=('Helvetica', 11, 'bold'))
+            self.lbl_preview = ttk.Label(right, text='Vorschau – Bild anklicken und mit der Maus verschieben',
+                                         font=('Helvetica', 11, 'bold'))
             self.lbl_preview.pack(anchor='w')
-            self.canvas = tk.Canvas(right, bg='#FFFFFF', highlightthickness=0)
+            self.canvas = tk.Canvas(right, bg='#FAFAFA', highlightthickness=0)
             self.canvas.pack(fill='both', expand=True)
             self.canvas.bind('<Configure>', lambda e: self.schedule_preview())
+            self.canvas.bind('<Button-1>', self.on_canvas_down)
+            self.canvas.bind('<B1-Motion>', self.on_canvas_drag)
+            self.canvas.bind('<ButtonRelease-1>', self.on_canvas_up)
 
             for v in (self.var_w, self.var_h, self.var_font,
                       self.var_bch, self.var_imgw, self.var_threshold):
                 v.trace_add('write', lambda *a: self.schedule_preview())
-            for v in (self.var_barcode, self.var_align, self.var_imgmode):
+            for v in (self.var_barcode, self.var_align, self.var_imgmode, self.var_imgrot):
                 v.trace_add('write', lambda *a: self.schedule_preview())
+            self.var_scale.trace_add('write', lambda *a: self.schedule_preview())
 
             self.refresh_printers()
             self.update_preview()
@@ -457,11 +501,14 @@ if tk is not None:
 
         def refresh_printers(self):
             printers = list_printers()
+            zebra = [p for p in printers if any(t in p.lower() for t in ('zebra', 'gc42', 'zdesigner'))]
+            if zebra:
+                printers = zebra
             self.cmb_printer['values'] = printers
             if printers:
                 idx = 0
                 for i, p in enumerate(printers):
-                    if any(t in p.lower() for t in ('zebra', 'gc42')):
+                    if any(t in p.lower() for t in ('zebra', 'gc42', 'zdesigner')):
                         idx = i
                         break
                 self.cmb_printer.current(idx)
@@ -482,21 +529,25 @@ if tk is not None:
             self._probe_cache[key] = (w, h)
             return w, h
 
-        def preview_photo(self, path, wpx):
+        def preview_photo(self, path, wpx, rot_deg=0):
             if not path or wpx < 2:
                 return None
             try:
                 mt = os.path.getmtime(path)
             except OSError:
                 return None
-            key = (os.path.abspath(path), mt, int(wpx))
+            key = (os.path.abspath(path), mt, int(wpx), int(rot_deg))
             if self._photo_key == key and self._photo:
                 return self._photo
             try:
                 tmp = sips_convert(path, 'png', wpx, 'preview')
             except ValueError:
                 return None
+            photo = None
             try:
+                if rot_deg:
+                    subprocess.run(['sips', '-r', str(int(rot_deg)), tmp],
+                                   capture_output=True, text=True)
                 photo = tk.PhotoImage(file=tmp)
             except Exception:
                 photo = None
@@ -515,8 +566,36 @@ if tk is not None:
                 self.root.after_cancel(self._preview_job)
             self._preview_job = self.root.after(250, self.update_preview)
 
+        def on_canvas_down(self, e):
+            self._drag = None
+            if self._img_item is None:
+                return
+            x0, y0, x1, y1 = self.canvas.bbox(self._img_item)
+            if x0 <= e.x <= x1 and y0 <= e.y <= y1:
+                self._drag = (e.x, e.y, self.img_off_x, self.img_off_y)
+                self.canvas.configure(cursor='fleur')
+
+        def on_canvas_drag(self, e):
+            if not self._drag or self._img_item is None:
+                return
+            sx, sy = self._drag[0], self._drag[1]
+            self.canvas.coords(self._img_item, self._img_base[0] + (e.x - sx),
+                               self._img_base[1] + (e.y - sy))
+
+        def on_canvas_up(self, e):
+            if not self._drag:
+                return
+            self.canvas.configure(cursor='')
+            sx, sy, bx, by = self._drag
+            self._drag = None
+            if self._px_per_dot > 0:
+                self.img_off_x = bx + int(round((e.x - sx) / self._px_per_dot))
+                self.img_off_y = by + int(round((e.y - sy) / self._px_per_dot))
+            self.schedule_preview()
+
         def update_preview(self, *_):
             self._preview_job = None
+            self._img_item = None
             cv = self.canvas
             cw = cv.winfo_width()
             ch = cv.winfo_height()
@@ -525,19 +604,20 @@ if tk is not None:
             cv.delete('all')
             wmm = get_number(self.var_w.get(), 100)
             hmm = get_number(self.var_h.get(), 150)
-            self.lbl_preview['text'] = 'Vorschau (%s x %s mm)' % (wmm, hmm)
 
             scale = min((cw - 24) / wmm, (ch - 24) / hmm)
             px_per_dot = scale / DPMM
+            self._px_per_dot = px_per_dot
             rw = wmm * scale
             rh = hmm * scale
             ox = (cw - rw) / 2
             oy = (ch - rh) / 2
             cv.create_rectangle(ox, oy, ox + rw, oy + rh, fill='white', outline='black', width=2)
 
+            k = max(0.5, min(4.0, self.var_scale.get() / 100.0))
             font_dots = max(10, int(get_number(self.var_font.get(), 48)))
-            text_px = max(6, font_dots * px_per_dot)
-            bch = int(get_number(self.var_bch.get(), 100))
+            text_px = max(6, font_dots * k * px_per_dot)
+            bch = max(20, int(round(get_number(self.var_bch.get(), 100) * k)))
             img_top_y = oy + 2
 
             img_path = self.var_img.get().strip()
@@ -545,27 +625,36 @@ if tk is not None:
             barcode = self.var_barcode.get().strip()
 
             if img_path:
+                self.lbl_preview['text'] = 'Vorschau (%s x %s mm) – rot gestrichelt = Etikettenrand' % (wmm, hmm)
+                if img_path != self._last_img_path:
+                    self._last_img_path = img_path
+                    self.img_off_x = 0
+                    self.img_off_y = 0
                 w0, h0 = self._probe(img_path)
                 if w0 and h0:
+                    rot = int(self.var_imgrot.get().replace('°', ''))
+                    if rot in (90, 270):
+                        w0, h0 = h0, w0
                     imgmm = get_number(self.var_imgw.get(), 0)
                     max_wmm = wmm - 32 / float(DPMM)
                     if imgmm <= 0 or imgmm > max_wmm:
                         imgmm = max_wmm
-                    iw = max(2, imgmm * scale)
+                    iw = max(2, imgmm * scale * k)
                     ih = iw * h0 / float(w0)
-                    avail = rh - 6 * px_per_dot
-                    if lines:
-                        avail -= text_px + 6 * px_per_dot
-                    if barcode:
-                        avail -= bch * px_per_dot + 10 * px_per_dot
-                    if ih > avail:
-                        ih = max(2, avail)
-                    photo = self.preview_photo(img_path, iw)
+                    photo = self.preview_photo(img_path, iw, rot)
                     if photo:
                         ih = photo.height() * (iw / max(1, photo.width()))
-                        ix = ox + (rw - iw) / 2
-                        cv.create_image(ix, oy + 2 * px_per_dot, anchor='nw', image=photo)
-                        img_top_y = oy + 2 * px_per_dot + ih + 4 * px_per_dot
+                        ix = ox + (rw - iw) / 2 + self.img_off_x * px_per_dot
+                        iy = oy + 2 * px_per_dot + self.img_off_y * px_per_dot
+                        ix = max(ox - iw + 4, min(ix, ox + rw - 4))
+                        iy = max(oy - ih + 4, min(iy, oy + rh - 4))
+                        self._img_base = (ix, iy)
+                        self._img_item = cv.create_image(ix, iy, anchor='nw', image=photo)
+                        img_top_y = iy + ih + 4 * px_per_dot
+                if self._img_item is not None:
+                    cv.create_rectangle(ox, oy, ox + rw, oy + rh, outline='red', width=2, dash=(6, 4))
+            else:
+                self.lbl_preview['text'] = 'Vorschau (%s x %s mm)' % (wmm, hmm)
 
             text_h = 0
             if lines:
@@ -597,7 +686,7 @@ if tk is not None:
                     v = ord(ch0)
                     for k in range(4):
                         bw_mod = ((v + 3 * k) % 3) + 1
-                        bw = max(1.0, bw_mod * 2 * px_per_dot)
+                        bw = max(1.0, bw_mod * 2 * k * px_per_dot)
                         cv.create_rectangle(bar_x, y, bar_x + bw, y + bc_h, fill='black', outline='')
                         bar_x += bw + 2 * px_per_dot
                         if bar_x > ox + rw:
@@ -639,9 +728,13 @@ if tk is not None:
                     w0, h0 = self._probe(img_path)
                     if not w0 or not h0:
                         raise ValueError('Bild/PDF konnte nicht gelesen werden: %s' % img_path)
+                    rot = int(self.var_imgrot.get().replace('°', ''))
+                    if rot in (90, 270):
+                        w0, h0 = h0, w0
                     img_size = (w0, h0)
                     imgmm = get_number(self.var_imgw.get(), 0)
-                    img_raster = lambda dw, dh, dither, thr: self._raster(img_path, dw, dh, dither, thr)
+                    img_raster = lambda dw, dh, d, t, cl, ct: self._raster(
+                        img_path, dw, dh, rot, d, t, cl, ct)
                     img_raster.width_mm = imgmm
 
                 qty = get_int(self.var_qty.get(), 1)
@@ -650,10 +743,13 @@ if tk is not None:
                 dither = (self.var_imgmode.get() == 'Dithering (Foto)')
                 threshold = int(get_number(self.var_threshold.get(), 150))
 
+                scale_pct = int(self.var_scale.get())
+                rot = int(self.var_imgrot.get().replace('°', ''))
                 zpl = new_zpl(wmm, hmm, lines, sz, barcode, bz, qty, darkness, align,
                               img_size=img_size, img_raster=img_raster,
                               img_dither=dither, img_threshold=threshold,
-                              with_border=with_border)
+                              scale=scale_pct, img_off_x=self.img_off_x,
+                              img_off_y=self.img_off_y, with_border=with_border)
                 send_zpl(printer, zpl)
                 self._ui(lambda: self.var_status.set(
                     'Gesendet: %d Etikett(en) an %s (%s x %s mm).' % (qty, printer, wmm, hmm)))
@@ -661,10 +757,24 @@ if tk is not None:
                 self._ui(lambda: messagebox.showerror('Fehler', str(e)))
 
         @staticmethod
-        def _raster(path, dw, dh, dither, threshold):
-            gw, gh, gray = image_to_gray(path, dw, dh)
+        def _raster(path, dw, dh, rot, dither, threshold, crop_left, crop_top):
+            rw = dh if rot in (90, 270) else dw
+            rh = dw if rot in (90, 270) else dh
+            gw, gh, gray = image_to_gray(path, rw, rh)
+            gw, gh, gray = rotate_gray(gw, gh, gray, rot)
+            if crop_left > 0 or crop_top > 0:
+                crop_left = min(crop_left, gw - 1)
+                crop_top = min(crop_top, gh - 1)
+                nw = gw - crop_left
+                nh = gh - crop_top
+                g2 = bytearray(nw * nh)
+                for y in range(nh):
+                    src = (y + crop_top) * gw + crop_left
+                    g2[y * nw:(y + 1) * nw] = gray[src:src + nw]
+                gray = g2
+                gw, gh = nw, nh
             mono, rowbytes = threshold_or_dither(gray, gw, gh, dither, threshold)
-            return len(mono), rowbytes, z64_wrap(mono)
+            return gw, gh, rowbytes, encode_hex(mono)
 
         def _ui(self, fn):
             self.root.after(0, fn)

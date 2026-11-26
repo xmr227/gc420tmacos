@@ -42,19 +42,27 @@ die Etikettengröße kommt aus dem Programm (`^PW` / `^LL`, 203 dpi = 8 Punkte/m
   Umbruch am Etikettenrand automatisch.
 - **Bild drucken**: PNG / JPG / **PDF (Seite 1)** – wird intern über `sips`
   in die physikalische Drucker-Auflösung gerastert und als 1-bit-Grafik
-  (ZPL `^GFA`, Z64-komprimiert) gesendet.
+  (ZPL `^GFA`, unkomprimiert in Streifen von je max. 96 Bildzeilen) gesendet.
   - Modus „Schwarz/Weiß (Logo)“: harter Schwellwert (einstellbar), ideal für
     Logos/Schrift.
   - Modus „Dithering (Foto)“: Floyd–Steinberg-Diffusion für Fotos/Graustufen.
   - Bildbreite in mm einstellbar (0 = volle Etikettenbreite).
+  - **Drehung** um 0° / 90° / 180° / 270° – die Vorschau dreht mit.
   - Text und Barcode erscheinen (wenn ausgefüllt) unter dem Bild.
 - **Barcode**: Code 128 – wird vom Drucker selbst gerendert (gestochen scharf).
 - **Ausrichtung** (Links/Mittig/Rechts), **Anzahl** (1–1000).
 - **Testetikett**: druckt das Etikett mit gerahmtem Rand, um Größe/Lage zu prüfen.
 - **Deckkraft-Anpassung**: −30…+30 (ZPL `^MD`), falls der Druck zu hell/dunkel ist.
-
-Rechts unten läuft eine **Live-Vorschau** im echten Seitenverhältnis, auch
-mit dem geladenen Bild.
+- **Skalierung des Inhalts**: 50–400 % – vergrößert/verkleinert Text, Barcode
+  und Bild gemeinsam. Über 100 % ragt der Inhalt über den Etikettenrand hinaus
+  und wird dort abgeschnitten (bewusst erlaubt, z. B. für randabfallende Bilder).
+- **Bild verschieben**: In der Live-Vorschau das Bild mit der Maus anklicken
+  und ziehen – die Position wird so auch gedruckt. Beim Laden eines neuen
+  Bildes wird die Position zurückgesetzt.
+- **Etikettenrand**: Solange ein Bild geladen ist, zeigt die Vorschau den
+  Etikettenrand als **rot gestrichelte Linie** über dem Bild an.
+- **Druckerliste**: Zeigt nur Zebra-Drucker (gefiltert); erscheint keiner,
+  werden alle angezeigt.
 
 ## Hinweise / Fehlerbehebung
 
