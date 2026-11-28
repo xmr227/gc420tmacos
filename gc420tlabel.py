@@ -91,6 +91,44 @@ def rotate_gray(w, h, gray, deg):
     return w, h, gray
 
 
+def auto_contrast(w, h, gray):
+    hist = [0] * 256
+    for g in gray:
+        hist[g] += 1
+    clip = len(gray) // 100
+    acc = 0
+    lo = 0
+    for i in range(256):
+        acc += hist[i]
+        if acc > clip:
+            lo = i
+            break
+    acc = 0
+    hi = 255
+    for i in range(255, -1, -1):
+        acc += hist[i]
+        if acc > clip:
+            hi = i
+            break
+    if hi - lo <= 10:
+        return gray
+    lut = bytearray(256)
+    for i in range(256):
+        v = int(round((i - lo) * 255.0 / (hi - lo)))
+        lut[i] = 0 if v < 0 else (255 if v > 255 else v)
+    return bytearray(lut[g] for g in gray)
+
+
+def adjust_brightness(gray, b):
+    if not b:
+        return gray
+    lut = bytearray(256)
+    for i in range(256):
+        v = i + b
+        lut[i] = 0 if v < 0 else (255 if v > 255 else v)
+    return bytearray(lut[g] for g in gray)
+
+
 def threshold_or_dither(gray, w, h, dither, threshold):
     rowbytes = (w + 7) >> 3
     mono = bytearray(rowbytes * h)
@@ -237,7 +275,8 @@ def send_zpl(printer, zpl):
 
 def new_zpl(wmm, hmm, lines, font, barcode, barcode_h, qty, darkness, align,
             img_size=None, img_raster=None, img_dither=False, img_threshold=150,
-            scale=100, img_off_x=0, img_off_y=0, with_border=False):
+            scale=100, img_off_x=0, img_off_y=0, img_auto=True, img_brightness=0,
+            with_border=False):
     pw = int(round(wmm * DPMM))
     ll = int(round(hmm * DPMM))
     margin = MARGIN_DOTS
@@ -276,7 +315,8 @@ def new_zpl(wmm, hmm, lines, font, barcode, barcode_h, qty, darkness, align,
         img_x = max(0, min(x0, pw - 1))
         img_y = max(0, min(y0, ll - 1))
         out_w, out_h, rowbytes, data = img_raster(dw, dh, img_dither, img_threshold,
-                                                  crop_left, crop_top)
+                                                  crop_left, crop_top,
+                                                  img_auto, img_brightness)
         strip_rows = 96
         rows_left = out_h
         yy = img_y
@@ -439,6 +479,17 @@ if tk is not None:
                                    values=['0°', '90°', '180°', '270°'])
             cmb_rot.grid(row=row, column=4, columnspan=2, sticky='w', padx=4)
             row += 1
+            self.var_autocontrast = tk.BooleanVar(value=True)
+            ttk.Checkbutton(left, text='Auto-Kontrast: dunkle Farbfelder aufhellen, damit Text lesbar bleibt',
+                            variable=self.var_autocontrast).grid(row=row, column=0, columnspan=5, sticky='w')
+            self.var_autocontrast.trace_add('write', lambda *a: self.schedule_preview())
+            row += 1
+            ttk.Label(left, text='Helligkeit:').grid(row=row, column=0, sticky='w')
+            self.var_brightness = tk.IntVar(value=0)
+            tk.Scale(left, from_=-100, to=100, orient='horizontal', length=220,
+                     resolution=5, variable=self.var_brightness, showvalue=True).grid(
+                row=row, column=1, columnspan=3, sticky='w')
+            row += 1
 
             add_label('Ausrichtung', row); row += 1
             self.var_align = tk.StringVar(value='Mittig')
@@ -478,6 +529,7 @@ if tk is not None:
             for v in (self.var_barcode, self.var_align, self.var_imgmode, self.var_imgrot):
                 v.trace_add('write', lambda *a: self.schedule_preview())
             self.var_scale.trace_add('write', lambda *a: self.schedule_preview())
+            self.var_brightness.trace_add('write', lambda *a: self.schedule_preview())
 
             self.refresh_printers()
             self.update_preview()
@@ -733,8 +785,8 @@ if tk is not None:
                         w0, h0 = h0, w0
                     img_size = (w0, h0)
                     imgmm = get_number(self.var_imgw.get(), 0)
-                    img_raster = lambda dw, dh, d, t, cl, ct: self._raster(
-                        img_path, dw, dh, rot, d, t, cl, ct)
+                    img_raster = lambda dw, dh, d, t, cl, ct, au, br: self._raster(
+                        img_path, dw, dh, rot, d, t, cl, ct, au, br)
                     img_raster.width_mm = imgmm
 
                 qty = get_int(self.var_qty.get(), 1)
@@ -749,7 +801,10 @@ if tk is not None:
                               img_size=img_size, img_raster=img_raster,
                               img_dither=dither, img_threshold=threshold,
                               scale=scale_pct, img_off_x=self.img_off_x,
-                              img_off_y=self.img_off_y, with_border=with_border)
+                              img_off_y=self.img_off_y,
+                              img_auto=self.var_autocontrast.get(),
+                              img_brightness=int(self.var_brightness.get()),
+                              with_border=with_border)
                 send_zpl(printer, zpl)
                 self._ui(lambda: self.var_status.set(
                     'Gesendet: %d Etikett(en) an %s (%s x %s mm).' % (qty, printer, wmm, hmm)))
@@ -757,7 +812,8 @@ if tk is not None:
                 self._ui(lambda: messagebox.showerror('Fehler', str(e)))
 
         @staticmethod
-        def _raster(path, dw, dh, rot, dither, threshold, crop_left, crop_top):
+        def _raster(path, dw, dh, rot, dither, threshold, crop_left, crop_top,
+                    auto_contrast_on=True, brightness=0):
             rw = dh if rot in (90, 270) else dw
             rh = dw if rot in (90, 270) else dh
             gw, gh, gray = image_to_gray(path, rw, rh)
@@ -773,6 +829,9 @@ if tk is not None:
                     g2[y * nw:(y + 1) * nw] = gray[src:src + nw]
                 gray = g2
                 gw, gh = nw, nh
+            if auto_contrast_on:
+                gray = auto_contrast(gw, gh, gray)
+            gray = adjust_brightness(gray, int(brightness))
             mono, rowbytes = threshold_or_dither(gray, gw, gh, dither, threshold)
             return gw, gh, rowbytes, encode_hex(mono)
 

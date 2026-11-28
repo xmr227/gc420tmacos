@@ -46,6 +46,10 @@ die Etikettengröße kommt aus dem Programm (`^PW` / `^LL`, 203 dpi = 8 Punkte/m
   - Modus „Schwarz/Weiß (Logo)“: harter Schwellwert (einstellbar), ideal für
     Logos/Schrift.
   - Modus „Dithering (Foto)“: Floyd–Steinberg-Diffusion für Fotos/Graustufen.
+  - **Auto-Kontrast**: hellt dunkle Farbfelder automatisch auf (Graustufen
+    werden auf den vollen Bereich gespreizt) – Text auf dunklem Grund bleibt
+    lesbar statt in einem schwarzen Block zu verschwinden. Abschaltbar.
+  - **Helligkeit**: −100…+100, hebt oder senkt die Graustufen vor dem Druck.
   - Bildbreite in mm einstellbar (0 = volle Etikettenbreite).
   - **Drehung** um 0° / 90° / 180° / 270° – die Vorschau dreht mit.
   - Text und Barcode erscheinen (wenn ausgefüllt) unter dem Bild.
