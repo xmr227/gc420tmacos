@@ -28,16 +28,7 @@ MARGIN_DOTS = 16
 MAX_LABEL_MM = 104.6
 
 PRESETS = [
-    ('25 x 10 mm',   25,  10),
-    ('30 x 20 mm',   30,  20),
-    ('40 x 30 mm',   40,  30),
-    ('50 x 25 mm',   50,  25),
-    ('58 x 40 mm',   58,  40),
-    ('62 x 100 mm',  62,  100),
-    ('70 x 30 mm',   70,  30),
-    ('70 x 50 mm',   70,  50),
-    ('100 x 50 mm',  100, 50),
-    ('100 x 100 mm', 100, 100),
+    ('75 x 50 mm',   75,  50),
     ('100 x 150 mm', 100, 150),
     ('Eigene Größe', None, None),
 ]
@@ -419,7 +410,7 @@ if tk is not None:
             row += 1
 
             add_label('Etikettengröße', row); row += 1
-            self.var_size = tk.StringVar(value=PRESETS[9][0])
+            self.var_size = tk.StringVar(value=PRESETS[1][0])
             self.cmb_size = ttk.Combobox(left, textvariable=self.var_size,
                                          values=[p[0] for p in PRESETS], state='readonly', width=42)
             self.cmb_size.grid(row=row, column=0, columnspan=3, sticky='we')

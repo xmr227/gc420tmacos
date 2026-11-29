@@ -36,7 +36,7 @@ die Etikettengröße kommt aus dem Programm (`^PW` / `^LL`, 203 dpi = 8 Punkte/m
 ## Bedienung
 
 - **Drucker**: Wird automatisch erkannt; Zebra wird vorausgewählt.
-- **Etikettengröße**: Presets (u. a. 100 × 150 mm) oder „Eigene Größe“
+- **Etikettengröße**: Presets (75 × 50 mm und 100 × 150 mm) oder „Eigene Größe“
   – Breite/Höhe in mm.
 - **Textzeilen**: Eine Beschriftung pro Zeile (leere Zeile = Abstand);
   Umbruch am Etikettenrand automatisch.
