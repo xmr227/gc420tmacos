@@ -59,7 +59,10 @@ die Etikettengröße kommt aus dem Programm (`^PW` / `^LL`, 203 dpi = 8 Punkte/m
   - **Drehung** um 0° / 90° / 180° / 270° – die Vorschau dreht mit.
   - Text und Barcode erscheinen (wenn ausgefüllt) unter dem Bild.
 - **Barcode**: Code 128 – wird vom Drucker selbst gerendert (gestochen scharf).
-- **Ausrichtung** (Links/Mittig/Rechts), **Anzahl** (1–1000).
+- **Ausrichtung** (Links/Mittig/Rechts), **Anzahl** (1–1000, Standard 1).
+- **Aufsteigende Nummerierung** (optional): Druckt bei mehrfachen Etiketten eine
+  fortlaufende Nummer auf jedes Etikett (als letzte Textzeile). Startwert frei
+  wählbar (Standard 1). Aus (Standard) = alle Etiketten identisch.
 - **Testetikett**: druckt das Etikett mit gerahmtem Rand, um Größe/Lage zu prüfen.
 - **Deckkraft-Anpassung**: −30…+30 (ZPL `^MD`), falls der Druck zu hell/dunkel ist.
 - **Skalierung des Inhalts**: 50–400 % – vergrößert/verkleinert Text, Barcode

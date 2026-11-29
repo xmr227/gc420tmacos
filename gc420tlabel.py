@@ -516,6 +516,19 @@ if tk is not None:
             ttk.Button(left, text='Testetikett', command=lambda: self.do_print(with_border=True)).grid(row=row, column=4, padx=6)
             row += 1
 
+            self.var_numbering = tk.BooleanVar(value=False)
+            self.var_numstart = tk.StringVar(value='1')
+            ttk.Checkbutton(left, text='Aufsteigende Nummerierung', variable=self.var_numbering).grid(
+                row=row, column=0, columnspan=2, sticky='w')
+            ttk.Label(left, text='Start bei:').grid(row=row, column=2, sticky='e', padx=(16, 0))
+            ttk.Entry(left, textvariable=self.var_numstart, width=6).grid(row=row, column=3, sticky='w', padx=4)
+            row += 1
+            ttk.Label(left, text='Die Nummer wird als letzte Textzeile mitgedruckt – eine fortlaufende Nummer pro Etikett.',
+                      foreground='#666666', wraplength=380).grid(row=row, column=0, columnspan=5, sticky='w')
+            row += 1
+            self.var_numbering.trace_add('write', lambda *a: self.schedule_preview())
+            self.var_numstart.trace_add('write', lambda *a: self.schedule_preview())
+
             btn_print = tk.Button(left, text='Drucken', font=('Helvetica', 15, 'bold'),
                                   bg='#0A66C2', fg='white', activebackground='#084e96',
                                   activeforeground='white', relief='flat', height=2,
@@ -691,6 +704,8 @@ if tk is not None:
             img_path = self.var_img.get().strip()
             lines = self.get_text_lines()
             barcode = self.var_barcode.get().strip()
+            if self.var_numbering.get():
+                lines = list(lines) + [str(int(get_number(self.var_numstart.get(), 1)))]
 
             if img_path:
                 self.lbl_preview['text'] = 'Vorschau (%s x %s mm) – rot gestrichelt = Etikettenrand' % (wmm, hmm)
@@ -816,6 +831,8 @@ if tk is not None:
                 bz = max(20, int(get_number(self.var_bch.get(), 100)))
                 lines = self.get_text_lines()
                 barcode = self.var_barcode.get().strip()
+                numbering = bool(self.var_numbering.get())
+                num_start = int(get_number(self.var_numstart.get(), 1))
                 has_text = any(l.strip() for l in lines)
                 has_bc = bool(barcode)
 
@@ -843,16 +860,21 @@ if tk is not None:
 
                 scale_pct = int(self.var_scale.get())
                 rot = int(self.var_imgrot.get().replace('°', ''))
-                zpl = new_zpl(wmm, hmm, lines, sz, barcode, bz, qty, darkness, align,
-                              img_size=img_size, img_raster=img_raster,
-                              img_dither=dither, img_threshold=threshold,
-                              scale=scale_pct, img_off_x=self.img_off_x,
-                              img_off_y=self.img_off_y,
-                              img_auto=self.var_autocontrast.get(),
-                              img_brightness=int(self.var_brightness.get()),
-                              text_rot=int(self.var_textrot.get().replace('°', '')),
-                              with_border=with_border)
-                send_zpl(printer, zpl)
+                parts = []
+                copies = qty if numbering else 1
+                per_qty = 1 if numbering else qty
+                for i in range(copies):
+                    out_lines = list(lines) + [str(num_start + i)] if numbering else lines
+                    parts.append(new_zpl(wmm, hmm, out_lines, sz, barcode, bz, per_qty, darkness, align,
+                                  img_size=img_size, img_raster=img_raster,
+                                  img_dither=dither, img_threshold=threshold,
+                                  scale=scale_pct, img_off_x=self.img_off_x,
+                                  img_off_y=self.img_off_y,
+                                  img_auto=self.var_autocontrast.get(),
+                                  img_brightness=int(self.var_brightness.get()),
+                                  text_rot=int(self.var_textrot.get().replace('°', '')),
+                                  with_border=with_border))
+                send_zpl(printer, ''.join(parts))
                 self._ui(lambda: self.var_status.set(
                     'Gesendet: %d Etikett(en) an %s (%s x %s mm).' % (qty, printer, wmm, hmm)))
             except Exception as e:
