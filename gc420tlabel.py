@@ -376,7 +376,8 @@ if tk is not None:
         def __init__(self, root):
             self.root = root
             root.title('Etikettendruck für Zebra (GC420t)')
-            root.geometry('1020x700')
+            root.geometry('1240x860')
+            root.minsize(1000, 700)
 
             self._photo = None
             self._photo_key = None
