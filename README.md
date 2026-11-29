@@ -40,6 +40,9 @@ die Etikettengröße kommt aus dem Programm (`^PW` / `^LL`, 203 dpi = 8 Punkte/m
   – Breite/Höhe in mm.
 - **Textzeilen**: Eine Beschriftung pro Zeile (leere Zeile = Abstand);
   Umbruch am Etikettenrand automatisch.
+- **Text-Drehung**: Der Text lässt sich um 0° / 90° / 180° / 270° drehen
+  (gleiche Drehrichtung wie beim Bild) – z. B. für seitlich lesbare
+  Beschriftungen auf schmalen Etiketten. Die Vorschau dreht mit.
 - **Bild drucken**: PNG / JPG / **PDF (Seite 1)** – wird intern über `sips`
   in die physikalische Drucker-Auflösung gerastert und als 1-bit-Grafik
   (ZPL `^GFA`, unkomprimiert in Streifen von je max. 96 Bildzeilen) gesendet.

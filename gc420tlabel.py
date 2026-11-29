@@ -276,7 +276,7 @@ def send_zpl(printer, zpl):
 def new_zpl(wmm, hmm, lines, font, barcode, barcode_h, qty, darkness, align,
             img_size=None, img_raster=None, img_dither=False, img_threshold=150,
             scale=100, img_off_x=0, img_off_y=0, img_auto=True, img_brightness=0,
-            with_border=False):
+            text_rot=0, with_border=False):
     pw = int(round(wmm * DPMM))
     ll = int(round(hmm * DPMM))
     margin = MARGIN_DOTS
@@ -332,14 +332,27 @@ def new_zpl(wmm, hmm, lines, font, barcode, barcode_h, qty, darkness, align,
         y = img_y + out_h + 12
 
     if has_text:
-        avail_h = ll - y - margin
-        if has_barcode:
-            avail_h -= (bz + 24)
-        max_lines = max(1, int(avail_h // sz))
-        sb.append('^FO%d,%d^A0N,%d,%d^FB%d,%d,0,%s,0^FD%s^FS'
-                  % (margin, y, sz, sz, pw - 2 * margin, max_lines, just,
-                     '\\&'.join(clean)))
-        y += max_lines * sz + 12
+        o = ('N', 'R', 'I', 'B')[max(0, min(3, int(round(text_rot / 90.0))))]
+        if text_rot in (90, 270):
+            avail_len = ll - y - margin
+            if has_barcode:
+                avail_len -= (bz + 24)
+            if avail_len < 10:
+                avail_len = 10
+            max_lines = max(1, int((pw - 2 * margin) // sz))
+            sb.append('^FO%d,%d^A0%s,%d,%d^FB%d,%d,0,%s,0^FD%s^FS'
+                      % (margin, y, o, sz, sz, avail_len, max_lines, just,
+                         '\\&'.join(clean)))
+            y += avail_len + 12
+        else:
+            avail_h = ll - y - margin
+            if has_barcode:
+                avail_h -= (bz + 24)
+            max_lines = max(1, int(avail_h // sz))
+            sb.append('^FO%d,%d^A0%s,%d,%d^FB%d,%d,0,%s,0^FD%s^FS'
+                      % (margin, y, o, sz, sz, pw - 2 * margin, max_lines, just,
+                         '\\&'.join(clean)))
+            y += max_lines * sz + 12
 
     if has_barcode:
         bct = zpl_text(barcode)
@@ -445,6 +458,10 @@ if tk is not None:
             ttk.Label(left, text='Schriftgröße:').grid(row=row, column=0, sticky='w')
             self.var_font = tk.StringVar(value='48')
             ttk.Entry(left, textvariable=self.var_font, width=6).grid(row=row, column=1, sticky='w', padx=4)
+            ttk.Label(left, text='Text-Drehung:').grid(row=row, column=2, sticky='w', padx=(16, 0))
+            self.var_textrot = tk.StringVar(value='0°')
+            ttk.Combobox(left, textvariable=self.var_textrot, width=6, state='readonly',
+                         values=['0°', '90°', '180°', '270°']).grid(row=row, column=3, sticky='w', padx=4)
             row += 1
 
             add_label('Barcode (Code 128, leer = keiner)', row); row += 1
@@ -526,7 +543,8 @@ if tk is not None:
             for v in (self.var_w, self.var_h, self.var_font,
                       self.var_bch, self.var_imgw, self.var_threshold):
                 v.trace_add('write', lambda *a: self.schedule_preview())
-            for v in (self.var_barcode, self.var_align, self.var_imgmode, self.var_imgrot):
+            for v in (self.var_barcode, self.var_align, self.var_imgmode, self.var_imgrot,
+                      self.var_textrot):
                 v.trace_add('write', lambda *a: self.schedule_preview())
             self.var_scale.trace_add('write', lambda *a: self.schedule_preview())
             self.var_brightness.trace_add('write', lambda *a: self.schedule_preview())
@@ -711,10 +729,34 @@ if tk is not None:
             text_h = 0
             if lines:
                 justify = {'Links': 'left', 'Mittig': 'center', 'Rechts': 'right'}[self.var_align.get()]
-                cv.create_text(ox + 2, img_top_y, anchor='nw', width=max(10, rw - 4),
-                               justify=justify, fill='black', text='\n'.join(lines),
-                               font=('Helvetica', -int(round(text_px))))
-                text_h = (len(lines) - 1) * text_px * 1.35 + text_px
+                try:
+                    rot_t = int(self.var_textrot.get().replace('°', ''))
+                except Exception:
+                    rot_t = 0
+                common = dict(justify=justify, fill='black', text='\n'.join(lines),
+                              font=('Helvetica', -int(round(text_px))))
+                if rot_t in (90, 270):
+                    strip_len = (oy + rh) - img_top_y - 6 * px_per_dot
+                    if barcode:
+                        strip_len -= bch * px_per_dot + 10 * px_per_dot
+                    if strip_len < 10:
+                        strip_len = 10
+                    h_est = max(1, len(lines)) * text_px * 1.35
+                    if rot_t == 90:
+                        cv.create_text(ox + 2 * px_per_dot + h_est, img_top_y,
+                                       anchor='nw', angle=270, width=strip_len, **common)
+                    else:
+                        cv.create_text(ox + 2 * px_per_dot, img_top_y + strip_len,
+                                       anchor='nw', angle=90, width=strip_len, **common)
+                    text_h = strip_len + 8 * px_per_dot
+                elif rot_t == 180:
+                    h_est = len(lines) * text_px * 1.35 + text_px
+                    cv.create_text(ox + 2 + (rw - 4), img_top_y + h_est,
+                                   anchor='nw', angle=180, width=max(10, rw - 4), **common)
+                    text_h = (len(lines) - 1) * text_px * 1.35 + text_px
+                else:
+                    cv.create_text(ox + 2, img_top_y, anchor='nw', width=max(10, rw - 4), **common)
+                    text_h = (len(lines) - 1) * text_px * 1.35 + text_px
 
             if barcode:
                 bc_h = bch * px_per_dot
@@ -804,6 +846,7 @@ if tk is not None:
                               img_off_y=self.img_off_y,
                               img_auto=self.var_autocontrast.get(),
                               img_brightness=int(self.var_brightness.get()),
+                              text_rot=int(self.var_textrot.get().replace('°', '')),
                               with_border=with_border)
                 send_zpl(printer, zpl)
                 self._ui(lambda: self.var_status.set(
