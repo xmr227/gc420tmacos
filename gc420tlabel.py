@@ -340,8 +340,14 @@ def new_zpl(wmm, hmm, lines, font, barcode, barcode_h, qty, darkness, align,
             if avail_len < 10:
                 avail_len = 10
             max_lines = max(1, int((pw - 2 * margin) // sz))
+            thickness = max(1, len(clean)) * sz
+            x_strip = margin
+            if just == 'C':
+                x_strip = max(margin, int((pw - thickness) / 2))
+            elif just == 'R':
+                x_strip = max(margin, pw - margin - thickness)
             sb.append('^FO%d,%d^A0%s,%d,%d^FB%d,%d,0,%s,0^FD%s^FS'
-                      % (margin, y, o, sz, sz, avail_len, max_lines, just,
+                      % (x_strip, y, o, sz, sz, avail_len, max_lines, just,
                          '\\&'.join(clean)))
             y += avail_len + 12
         else:
@@ -741,12 +747,18 @@ if tk is not None:
                         strip_len -= bch * px_per_dot + 10 * px_per_dot
                     if strip_len < 10:
                         strip_len = 10
-                    h_est = max(1, len(lines)) * text_px * 1.35
+                    thick_px = max(1, len(lines)) * text_px
+                    x_strip = 2 * px_per_dot
+                    if self.var_align.get() == 'Mittig':
+                        x_strip = max(2 * px_per_dot, (rw - thick_px) / 2)
+                    elif self.var_align.get() == 'Rechts':
+                        x_strip = max(2 * px_per_dot, rw - thick_px - 2 * px_per_dot)
+                    h_est = thick_px
                     if rot_t == 90:
-                        cv.create_text(ox + 2 * px_per_dot + h_est, img_top_y,
+                        cv.create_text(ox + x_strip + h_est, img_top_y,
                                        anchor='nw', angle=270, width=strip_len, **common)
                     else:
-                        cv.create_text(ox + 2 * px_per_dot, img_top_y + strip_len,
+                        cv.create_text(ox + x_strip, img_top_y + strip_len,
                                        anchor='nw', angle=90, width=strip_len, **common)
                     text_h = strip_len + 8 * px_per_dot
                 elif rot_t == 180:
