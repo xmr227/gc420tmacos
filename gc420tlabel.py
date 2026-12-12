@@ -475,6 +475,7 @@ if tk is not None:
             self._photo = None
             self._photo_key = None
             self._crop_src = None
+            self._crop_rot = None
             self._crop_key = None
             self._probe_cache = {}
             self._preview_job = None
@@ -590,7 +591,7 @@ if tk is not None:
             cmb_rot.grid(row=row, column=4, columnspan=2, sticky='w', padx=4)
             row += 1
             self.var_autocrop = tk.BooleanVar(value=True)
-            ttk.Checkbutton(left, text='Automatisch auf Bedrucktes zuschneiden (wei\u00dfe R\u00e4nder entfernen)',
+            ttk.Checkbutton(left, text='Automatisch auf Bedrucktes zuschneiden und ggf. drehen (Inhalt füllt das Etikett)',
                             variable=self.var_autocrop).grid(row=row, column=0, columnspan=5, sticky='w')
             self.var_autocrop.trace_add('write', lambda *a: self.schedule_preview())
             row += 1
@@ -706,17 +707,45 @@ if tk is not None:
             except OSError:
                 return path
             auto = bool(self.var_autocrop.get())
-            key = (os.path.abspath(path), mt, auto)
+            wmm = get_number(self.var_w.get(), 100)
+            hmm = get_number(self.var_h.get(), 150)
+            key = (os.path.abspath(path), mt, auto, round(wmm, 1), round(hmm, 1))
             if self._crop_key == key and self._crop_src:
                 return self._crop_src
-            if self._crop_src and self._crop_src != path and os.path.exists(self._crop_src):
-                try:
-                    os.remove(self._crop_src)
-                except OSError:
-                    pass
-            self._crop_key = key
+            for old_f in (self._crop_src, self._crop_rot):
+                if old_f and old_f != path and os.path.exists(old_f):
+                    try:
+                        os.remove(old_f)
+                    except OSError:
+                        pass
             self._crop_src = content_crop_file(path) if auto else path
-            return self._crop_src
+            self._crop_rot = None
+            if auto:
+                src_p = self._crop_src
+                try:
+                    sw, sh = probe_size(src_p)
+                except Exception:
+                    sw, sh = None, None
+                if sw and sh and sh > 0 and hmm > 0 and wmm > 0:
+                    img_asp = sw / float(sh)
+                    lab_asp = wmm / float(hmm)
+                    # Drehen lohnt nur, wenn der Inhalt quer ist, das Etikett im
+                    # Verhaeltnis schmaler ist und gedreht nichts abgeschnitten wird.
+                    if img_asp > 1.02 and img_asp > lab_asp and (img_asp * lab_asp) <= 1.05:
+                        fd, rot_p = tempfile.mkstemp(prefix='gc420t_rot_', suffix='.png')
+                        os.close(fd)
+                        r = subprocess.run(['sips', '-s', 'format', 'png', '-r', '90',
+                                            src_p, '--out', rot_p],
+                                           capture_output=True, text=True)
+                        if r.returncode == 0 and os.path.exists(rot_p):
+                            self._crop_rot = rot_p
+                        else:
+                            try:
+                                os.remove(rot_p)
+                            except OSError:
+                                pass
+            self._crop_key = key
+            return self._crop_rot or self._crop_src
 
         def _probe(self, path):
             try:

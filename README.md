@@ -51,7 +51,9 @@ die Etikettengröße kommt aus dem Programm (`^PW` / `^LL`, 203 dpi = 8 Punkte/m
 - **Automatisch auf Bedrucktes zuschneiden**: Weiße Ränder werden erkannt und
   entfernt – bei z. B. einer DIN-A4-PDF mit kleinem bedrucktem Bereich wird
   automatisch auf den Inhalt herangezoomt, sodass dieser das Etikett ausfüllt
-  (Abschaltbar).
+  (Abschaltbar). Passt der quer liegende Inhalt besser hochkant aufs Etikett,
+  wird er automatisch um 90° gedreht – und zwar nur, wenn dabei nichts
+  abgeschnitten werden müsste.
   - Modus „Schwarz/Weiß (Logo)“: harter Schwellwert (einstellbar), ideal für
     Logos/Schrift.
   - Modus „Dithering (Foto)“: Floyd–Steinberg-Diffusion für Fotos/Graustufen.
