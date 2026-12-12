@@ -236,6 +236,99 @@ def image_to_gray(path, dst_w, dst_h):
             pass
 
 
+_THR_LUT_CACHE = {}
+
+
+def _thr_lut(thr):
+    lut = _THR_LUT_CACHE.get(thr)
+    if lut is None:
+        lut = bytes(1 if i < thr else 0 for i in range(256))
+        _THR_LUT_CACHE[thr] = lut
+    return lut
+
+
+def gray_content_bbox(w, h, gray, thr=245):
+    """Liefert (links, oben, rechts, unten) des bedruckten Bereichs oder None."""
+    if w < 2 or h < 2:
+        return None
+    lut = _thr_lut(thr)
+    top = -1
+    bottom = -1
+    for y in range(h):
+        if min(gray[y * w:(y + 1) * w]) < thr:
+            if top < 0:
+                top = y
+            bottom = y
+    if top < 0:
+        return None
+    left = w
+    right = -1
+    for y in range(top, bottom + 1):
+        base = y * w
+        t = bytes(gray[base:base + w]).translate(lut)
+        x = t.find(1)
+        if x >= 0 and x < left:
+            left = x
+        x = t.rfind(1)
+        if x > right:
+            right = x
+    if right < 0:
+        return None
+    return (left, top, right, bottom)
+
+
+def content_crop_file(path, thr=245):
+    """Erzeugt eine auf den bedruckten Bereich zugeschnittene Temp-Kopie.
+    Gibt den Originalpfad zurueck, wenn kein Zuschnitt moeglich/noetig ist."""
+    try:
+        w, h = probe_size(path)
+        if not w or not h or w < 4 or h < 4:
+            return path
+        cap = 1200
+        scale = min(1.0, cap / float(max(w, h)))
+        sw = max(1, int(round(w * scale)))
+        tmp = sips_convert(path, 'bmp', sw, 'cropscan')
+        try:
+            gw, gh, gray = load_bmp_gray(tmp)
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+        bbox = gray_content_bbox(gw, gh, gray, thr)
+        if not bbox:
+            return path
+        x0, y0, x1, y1 = bbox
+        if x0 == 0 and y0 == 0 and x1 == gw - 1 and y1 == gh - 1:
+            return path
+        fx = w / float(gw)
+        fy = h / float(gh)
+        ox0 = max(0, int(x0 * fx) - 1)
+        oy0 = max(0, int(y0 * fy) - 1)
+        ox1 = min(w, int((x1 + 1) * fx) + 1)
+        oy1 = min(h, int((y1 + 1) * fy) + 1)
+        cw = ox1 - ox0
+        ch = oy1 - oy0
+        if cw < 2 or ch < 2 or (cw >= w and ch >= h):
+            return path
+        fd, out = tempfile.mkstemp(prefix='gc420t_crop_', suffix='.png')
+        os.close(fd)
+        r = subprocess.run(['sips', '-s', 'format', 'png',
+                            '-c', str(ch), str(cw),
+                            '--cropOffset', str(oy0), str(ox0),
+                            path, '--out', out],
+                           capture_output=True, text=True)
+        if r.returncode != 0 or not os.path.exists(out):
+            try:
+                os.remove(out)
+            except OSError:
+                pass
+            return path
+        return out
+    except Exception:
+        return path
+
+
 def list_printers():
     printers = []
     out = subprocess.run(['lpstat', '-p'], capture_output=True, text=True)
@@ -381,6 +474,8 @@ if tk is not None:
 
             self._photo = None
             self._photo_key = None
+            self._crop_src = None
+            self._crop_key = None
             self._probe_cache = {}
             self._preview_job = None
             self.img_off_x = 0
@@ -494,6 +589,11 @@ if tk is not None:
                                    values=['0°', '90°', '180°', '270°'])
             cmb_rot.grid(row=row, column=4, columnspan=2, sticky='w', padx=4)
             row += 1
+            self.var_autocrop = tk.BooleanVar(value=True)
+            ttk.Checkbutton(left, text='Automatisch auf Bedrucktes zuschneiden (wei\u00dfe R\u00e4nder entfernen)',
+                            variable=self.var_autocrop).grid(row=row, column=0, columnspan=5, sticky='w')
+            self.var_autocrop.trace_add('write', lambda *a: self.schedule_preview())
+            row += 1
             self.var_autocontrast = tk.BooleanVar(value=True)
             ttk.Checkbutton(left, text='Auto-Kontrast: dunkle Farbfelder aufhellen, damit Text lesbar bleibt',
                             variable=self.var_autocontrast).grid(row=row, column=0, columnspan=5, sticky='w')
@@ -597,6 +697,26 @@ if tk is not None:
         def get_text_lines(self):
             content = self.txt_text.get('1.0', 'end-1c')
             return content.split('\n') if content.strip() else []
+
+        def cropped_source(self, path):
+            if not path:
+                return path
+            try:
+                mt = os.path.getmtime(path)
+            except OSError:
+                return path
+            auto = bool(self.var_autocrop.get())
+            key = (os.path.abspath(path), mt, auto)
+            if self._crop_key == key and self._crop_src:
+                return self._crop_src
+            if self._crop_src and self._crop_src != path and os.path.exists(self._crop_src):
+                try:
+                    os.remove(self._crop_src)
+                except OSError:
+                    pass
+            self._crop_key = key
+            self._crop_src = content_crop_file(path) if auto else path
+            return self._crop_src
 
         def _probe(self, path):
             try:
@@ -702,6 +822,8 @@ if tk is not None:
             img_top_y = oy + 2
 
             img_path = self.var_img.get().strip()
+            if img_path:
+                img_path = self.cropped_source(img_path)
             lines = self.get_text_lines()
             barcode = self.var_barcode.get().strip()
             if self.var_numbering.get():
@@ -837,6 +959,8 @@ if tk is not None:
                 has_bc = bool(barcode)
 
                 img_path = self.var_img.get().strip()
+                if img_path:
+                    img_path = self.cropped_source(img_path)
                 img_size = None
                 img_raster = None
                 if img_path:

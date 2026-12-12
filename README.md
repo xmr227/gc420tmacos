@@ -48,6 +48,10 @@ die Etikettengröße kommt aus dem Programm (`^PW` / `^LL`, 203 dpi = 8 Punkte/m
 - **Bild drucken**: PNG / JPG / **PDF (Seite 1)** – wird intern über `sips`
   in die physikalische Drucker-Auflösung gerastert und als 1-bit-Grafik
   (ZPL `^GFA`, unkomprimiert in Streifen von je max. 96 Bildzeilen) gesendet.
+- **Automatisch auf Bedrucktes zuschneiden**: Weiße Ränder werden erkannt und
+  entfernt – bei z. B. einer DIN-A4-PDF mit kleinem bedrucktem Bereich wird
+  automatisch auf den Inhalt herangezoomt, sodass dieser das Etikett ausfüllt
+  (Abschaltbar).
   - Modus „Schwarz/Weiß (Logo)“: harter Schwellwert (einstellbar), ideal für
     Logos/Schrift.
   - Modus „Dithering (Foto)“: Floyd–Steinberg-Diffusion für Fotos/Graustufen.
